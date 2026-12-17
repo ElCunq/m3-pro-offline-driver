@@ -1,5 +1,7 @@
 # FGG Madlions M3 Pro – Offline Driver
 
+> **Warning – read before using.** The **Factory reset** button (command `0x0F`) and the **Sleep** write (command `0x07`) have **not been tested on a real mouse**. Start in **Preview mode**, do not press factory reset, and do not change sleep settings until they have been checked. Use **Restore original settings** to go back.
+
 A single-page configurator for the M3 Pro mouse that works without the official web driver. No installation, no internet connection needed. The interface is in English and Turkish.
 
 [Türkçe](README.tr.md)

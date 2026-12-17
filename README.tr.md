@@ -1,5 +1,7 @@
 # FGG Madlions M3 Pro – Offline Sürücü
 
+> **Uyarı – kullanmadan önce okuyun.** **Fabrika ayarlarına dön** düğmesi (komut `0x0F`) ve **Uyku** yazması (komut `0x07`) **gerçek bir farede denenmedi**. **Önizleme** modunda başlayın, kontrol edilene kadar fabrika sıfırlamasına basmayın ve uyku ayarlarını değiştirmeyin. Geri dönmek için **İlk ayarlara dön** düğmesini kullanın.
+
 Resmi web sürücüsüne gerek kalmadan M3 Pro'nun ayarlarını değiştiren tek dosyalık bir sayfa. Kurulum yok, internet bağlantısı gerekmez.
 
 [English](README.md)
