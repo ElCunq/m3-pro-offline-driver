@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M3 Pro Offline Sürücü</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0d0f12; --panel:#15181d; --raise:#1d2127; --line:#2a3038; --edge:#6b7582;
+  --text:#eceff3; --dim:#a3adb9; --ok:#7ddba3; --warn:#f5c451; --bad:#ff8f85;
+  --stage:#4d6bff;                                   /* aktif DPI seviyesinin rengi; JS günceller */
+  --glow:color-mix(in srgb,var(--stage) 78%,#fff 22%);
+  --display:Bahnschrift,"DIN Alternate","Segoe UI Variable Display",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scrollbar-gutter:stable}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;min-height:100vh}
+h1,h2,h3,p{margin:0}
+h1,h2,.num,.tabs button{font-family:var(--display)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dim{color:var(--dim);font-size:13px}
+
+.app{max-width:1180px;margin:0 auto;padding:20px 24px 88px;display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px 28px;align-items:start}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1{font-size:22px;font-weight:600;line-height:1.2}
+header .sp{flex:1}
+.lang{display:flex;gap:2px;background:var(--panel);border-radius:8px;padding:3px}
+.lang a{color:var(--dim);text-decoration:none;font-size:13px;padding:4px 10px;border-radius:6px}
+.lang a[aria-current]{background:var(--raise);color:var(--text)}
+#dryChip{color:#17130a;background:var(--warn);font-size:13px;font-weight:600;padding:4px 12px;border-radius:8px}
+
+/* ---- Fare ---- */
+.device{position:sticky;top:20px;background:var(--panel);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.status{display:flex;align-items:flex-start;gap:9px;font-size:14px;line-height:1.35}
+.status i{width:9px;height:9px;border-radius:50%;background:var(--edge);flex:none;margin-top:5px}
+.online .status i{background:var(--ok)}
+.mouse{position:relative;display:grid;place-items:center;border-radius:12px;background:radial-gradient(ellipse 62% 54% at 50% 54%,color-mix(in srgb,var(--glow) 42%,transparent),transparent 72%);transition:opacity .3s}
+.mouse svg{width:100%;max-height:326px;display:block}
+.app:not(.online) .mouse{background:none;opacity:.6}
+.part{fill:#262b33;stroke:#454e5a;stroke-width:1.5;transition:fill .15s}
+.shell{fill:url(#sh);stroke:#454e5a;stroke-width:1.5}
+.wheel{fill:#39414c;transition:fill .25s} .online .wheel{fill:var(--glow)}
+.hit{cursor:pointer}
+.hit:hover .part,.hit.hot .part{fill:#56616f}
+.tag circle{fill:var(--bg);stroke:#6b7582} .tag text{fill:var(--text);font:600 13px var(--display);text-anchor:middle}
+.hit.hot .tag circle{fill:var(--text)} .hit.hot .tag text{fill:var(--bg)}
+.now{text-align:center;line-height:1.1;min-height:52px}
+.now .num{font-size:38px;font-weight:600;font-variant-numeric:tabular-nums}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;font-size:13.5px}
+.facts dt{color:var(--dim)} .facts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.batt{height:5px;border-radius:3px;background:var(--line);overflow:hidden;grid-column:1/-1}
+.batt b{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:var(--ok);transition:transform .4s}
+.batt.low b{background:var(--bad)}
+.stack{display:grid;gap:8px}
+
+/* ---- Düğmeler ---- */
+.btn{min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--raise);cursor:pointer;font-weight:500;transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--edge)}
+.btn:active{background:var(--line)}
+.btn.go{background:var(--text);color:#101317;border-color:var(--text);font-weight:600}
+.btn.go:hover{background:#fff}
+.btn.risk{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.online #connect{display:none} .app:not(.online) .need{display:none}
+
+/* ---- Paneller ---- */
+main{min-width:0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:22px;overflow-x:auto;scrollbar-width:none}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:var(--dim);cursor:pointer;font-size:16px;white-space:nowrap}
+.tabs button:hover{color:var(--text)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs button[aria-selected=true]{color:var(--text);border-color:var(--text)}
+.app:not(.online) .lock{opacity:.4}
+.sec+.sec{margin-top:34px}
+h2{font-size:20px;font-weight:600;line-height:1.3}
+.lead{color:var(--dim);margin:3px 0 14px;max-width:62ch;font-size:14px}
+.foot{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.dirtyNote{color:var(--warn);font-size:13.5px;visibility:hidden} .dirty .dirtyNote{visibility:visible}
+
+/* DPI */
+.stages{background:var(--panel);border-radius:16px;padding:14px 18px 10px}
+.st,.scale{display:grid;grid-template-columns:92px 38px minmax(0,1fr) 98px;gap:14px;align-items:center}
+.st{min-height:54px;--c:#888;--cg:color-mix(in srgb,var(--c) 78%,#fff 22%);transition:opacity .2s}
+.st+.st{border-top:1px solid #20252c}
+.st.off{opacity:.35}
+.pick{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:14px;color:var(--dim)}
+.pick input{accent-color:var(--text);width:18px;height:18px;margin:0}
+.st.on .pick{color:var(--text);font-weight:600}
+.scale{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.scale div{position:relative;height:18px;grid-column:3;margin:0 9px}
+.scale span{position:absolute;transform:translateX(-50%)}
+input[type=color]{appearance:none;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:5px}
+input[type=color]::-webkit-color-swatch{border:2px solid var(--edge);border-radius:50%}
+input[type=range]{appearance:none;width:100%;height:30px;background:none;margin:0;cursor:pointer;--p:0%}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--cg) var(--p),var(--line) var(--p))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;background:var(--text);margin-top:-5px;border:0}
+.field{background:var(--raise);border:1px solid var(--line);border-radius:9px;min-height:40px;padding:6px 10px;width:100%}
+.field:hover{border-color:var(--edge)}
+input.field{font-variant-numeric:tabular-nums}
+.st .field{font-family:var(--display);font-size:17px;text-align:right}
+
+/* Seçenek grupları */
+.seg{display:inline-flex;background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg span{display:block;min-width:44px;padding:6px 13px;text-align:center;border-radius:7px;color:var(--dim);transition:background .15s}
+.seg label:hover span{color:var(--text)}
+.seg input:checked+span{background:var(--text);color:#101317;font-weight:600}
+.seg input:focus-visible+span{outline:2px solid #fff;outline-offset:2px}
+.seg.big{display:grid;grid-template-columns:repeat(4,1fr);padding:4px}
+.seg.big span{font:600 21px/1.2 var(--display);padding:12px 6px}
+.seg.big small{display:block;font:400 12.5px/1.5 "Segoe UI",system-ui,sans-serif}
+
+.opts{background:var(--panel);border-radius:16px;padding:4px 18px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:center;padding:13px 0}
+.opt+.opt{border-top:1px solid #20252c}
+.opt b{font-weight:600} .opt p{color:var(--dim);font-size:13.5px;max-width:54ch}
+.opt .field{width:96px}
+.key{grid-template-columns:34px 92px minmax(0,1fr)}
+.key .n{width:28px;height:28px;border-radius:50%;border:1px solid var(--edge);display:grid;place-items:center;font:600 13px var(--display)}
+.key .field{width:100%;max-width:320px}
+.key .wait{border-color:var(--warn);color:var(--warn)}
+#lcolors{display:flex;flex-wrap:wrap}
+pre{background:#08090b;border-radius:12px;padding:12px 14px;height:300px;overflow:auto;font:12.5px/1.55 "Cascadia Mono",Consolas,monospace;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.o{color:#9fb4ff}.i{color:var(--ok)}.e{color:var(--warn)}
+
+/* Bildirim */
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,24px);max-width:min(620px,calc(100vw - 32px));background:var(--text);color:#101317;padding:12px 18px;border-radius:12px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.warn{background:var(--warn)} #toast.bad{background:#ffb4ac}
+#bar{position:fixed;inset:0 0 auto;height:3px;background:var(--glow);transform:scaleX(0);transform-origin:left;opacity:0}
+.busy #bar{opacity:1;transform:scaleX(.92);transition:transform 2.5s cubic-bezier(.1,.7,.3,1)}
+
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr);padding:16px 14px 88px}
+  .device{position:static} .mouse svg{max-height:240px}
+}
+@media (max-width:560px){
+  .st,.scale{grid-template-columns:38px minmax(0,1fr) 98px;gap:4px 10px} .st{padding:8px 0}
+  .st .pick{grid-column:1/-1} .scale{display:none}
+  .opt:not(.key){grid-template-columns:minmax(0,1fr)} .seg.big{grid-template-columns:repeat(2,1fr)}
+  .key{grid-template-columns:34px minmax(0,1fr)} .key .field{grid-column:1/-1;max-width:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+</style></head><body>
+<div id="bar"></div>
+<div class="app" id="app">
+<header>
+  <h1 data-en="M3 Pro Offline Driver">M3 Pro Offline Sürücü</h1>
+  <span id="dryChip" hidden data-en="Preview mode is on">Önizleme modu açık</span>
+  <span class="sp"></span>
+  <nav class="lang" aria-label="Language / Dil"><a href="?lang=en" lang="en">English</a><a href="?lang=tr" lang="tr">Türkçe</a></nav>
+</header>
+
+<aside class="device">
+  <div class="status" role="status"><i></i><span id="status" data-en="Not connected">Bağlı değil</span></div>
+  <div class="mouse">
+    <svg viewBox="0 0 280 430" aria-hidden="true">
+      <defs><linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3038"/><stop offset="1" stop-color="#16191e"/></linearGradient></defs>
+      <g class="hit" data-k="4"><rect class="part" x="46" y="148" width="18" height="50" rx="8"/><g class="tag"><path d="M46 173H32" stroke="#6b7582"/><circle cx="20" cy="173" r="12"/><text x="20" y="178">5</text></g></g>
+      <g class="hit" data-k="3"><rect class="part" x="47" y="206" width="18" height="50" rx="8"/><g class="tag"><path d="M47 231H32" stroke="#6b7582"/><circle cx="20" cy="231" r="12"/><text x="20" y="236">4</text></g></g>
+      <path class="shell" d="M140 14C188 14 217 34 224 84C229 126 220 168 222 212C226 260 235 300 224 344C213 392 180 414 140 414C100 414 67 392 56 344C45 300 54 260 58 212C60 168 51 126 56 84C63 34 92 14 140 14Z"/>
+      <g class="hit" data-k="0"><path class="part" d="M136 20C94 21 70 42 63 88C59 126 66 160 66 196C88 186 112 182 136 182Z"/><g class="tag"><circle cx="97" cy="104" r="12"/><text x="97" y="109">1</text></g></g>
+      <g class="hit" data-k="1"><path class="part" d="M144 20C186 21 210 42 217 88C221 126 214 160 214 196C192 186 168 182 144 182Z"/><g class="tag"><circle cx="183" cy="104" r="12"/><text x="183" y="109">2</text></g></g>
+      <path d="M92 330Q140 366 188 330" fill="none" stroke="#39414c" stroke-width="1.5"/>
+      <g class="hit" data-k="2"><rect x="124" y="54" width="32" height="76" rx="16" fill="#0d0f12"/><rect class="wheel" x="131" y="62" width="18" height="60" rx="9"/><g class="tag"><circle cx="140" cy="148" r="12"/><text x="140" y="153">3</text></g></g>
+    </svg>
+  </div>
+  <div class="now"><div class="num" id="nowDpi">M3 Pro</div><div class="dim" id="nowSub" data-en="Connect the mouse or its receiver">Fareyi veya alıcısını bağlayın</div></div>
+  <button id="connect" class="btn go" data-en="Connect">Cihaza bağlan</button>
+  <dl class="facts need">
+    <dt data-en="Battery">Pil</dt><dd id="fBat">–</dd><div class="batt" id="batt"><b></b></div>
+    <dt data-en="Connection">Bağlantı</dt><dd id="fConn">–</dd>
+    <dt>Firmware</dt><dd id="fFw">–</dd>
+  </dl>
+  <div class="stack need">
+    <button id="readAll" class="btn" data-dev data-en="Read from device">Cihazdan oku</button>
+    <button id="restore" class="btn" data-dev data-en="Restore original settings">İlk ayarlara dön</button>
+    <span id="bkInfo" class="dim" data-en="Settings are backed up automatically on first connection.">İlk bağlantıda farenin ayarları otomatik yedeklenir.</span>
+  </div>
+</aside>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="dpi">DPI</button>
+    <button role="tab" data-tab="perf" data-en="Performance">Performans</button>
+    <button role="tab" data-tab="keys" data-en="Buttons">Tuşlar</button>
+    <button role="tab" data-tab="power" data-en="Sleep">Uyku</button>
+    <button role="tab" data-tab="adv" data-en="Advanced">Gelişmiş</button>
+  </div>
+
+  <section id="p-dpi" role="tabpanel"><div class="lock">
+    <div class="sec" data-sec="dpi">
+      <h2 data-en="DPI stages">DPI seviyeleri</h2>
+      <p class="lead" data-en="The DPI button on the mouse cycles through these. The selected stage is the active one.">Farenin DPI tuşu bu seviyeler arasında geçer. Seçili olan, şu an etkin seviyedir.</p>
+      <div class="foot" style="margin:0 0 14px"><span data-en="Number of stages">Seviye sayısı</span>
+        <select id="dpiCount" data-seg data-label="Seviye sayısı" data-label-en="Number of stages"></select><select id="dpiIndex" class="vh" tabindex="-1" aria-hidden="true"></select></div>
+      <div class="stages"><div class="scale" aria-hidden="true"><div id="ticks"></div></div><div id="dpiGrid"></div></div>
+      <div class="foot"><button id="applyDpi" class="btn go" data-dev data-en="Write DPI">DPI'ı yaz</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+  </div></section>
+
+  <section id="p-perf" role="tabpanel" hidden><div class="lock">
+    <div class="sec" data-sec="rate">
+      <h2 data-en="Polling rate">Polling hızı</h2>
+      <p class="lead" data-en="How often the mouse reports to the computer. Higher is smoother and uses more battery.">Farenin bilgisayara saniyede kaç kez veri gönderdiği. Yüksek değer daha akıcıdır, pili daha çok kullanır.</p>
+      <select id="rate" data-seg="big" data-label="Polling hızı" data-label-en="Polling rate"><option value="8" data-sub="8 ms">125 Hz</option><option value="4" data-sub="4 ms">250 Hz</option><option value="2" data-sub="2 ms">500 Hz</option><option value="1" data-sub="1 ms" selected>1000 Hz</option></select>
+      <div class="foot"><button id="applyRate" class="btn go" data-dev data-en="Write polling rate">Polling'i yaz</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+    <div class="sec" data-sec="sensor">
+      <h2 data-en="Sensor">Sensör</h2>
+      <div class="opts" style="margin-top:12px">
+        <div class="opt"><div><b data-en="Lift-off distance (LOD)">Kaldırma mesafesi (LOD)</b><p data-en="How high tracking continues when you lift the mouse. If the cursor skips on 1, use 2.">Fareyi kaldırınca takibin hangi yüksekliğe kadar sürdüğü. 1'de imleç takılırsa 2'yi seçin.</p></div>
+          <select id="lod" data-seg data-label="LOD"><option value="1">1</option><option value="2">2</option></select></div>
+        <div class="opt"><div><b data-en="Angle snapping">Açı yakalama</b><p data-en="Straightens nearly straight movements. Usually kept off for games.">Düze yakın hareketleri düzleştirir. Oyunlarda genelde kapalı tutulur.</p></div>
+          <select id="snap" data-seg data-label="Açı yakalama" data-label-en="Angle snapping"><option value="0" data-en="Off">Kapalı</option><option value="1" data-en="On">Açık</option></select></div>
+        <div class="opt"><div><b>Ripple</b><p data-en="Ripple control, meant to smooth out jitter at high DPI.">Yüksek DPI'daki titremeyi yumuşatmak içindir.</p></div>
+          <select id="ripple" data-seg data-label="Ripple"><option value="0" data-en="Off">Kapalı</option><option value="1" data-en="On">Açık</option></select></div>
+        <div class="opt"><div><b>Motion Sync</b><p data-en="Aligns sensor reads with reports. The tested mouse did not accept turning this off.">Sensör okumasını raporlarla eşitler. Denenen fare bunu kapatmayı kabul etmedi.</p></div>
+          <select id="msync" data-seg data-label="Motion Sync"><option value="0" data-en="Off">Kapalı</option><option value="1" data-en="On">Açık</option></select></div>
+      </div>
+      <div class="foot"><button id="applySensor" class="btn go" data-dev data-en="Write sensor settings">Sensör ayarlarını yaz</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+  </div></section>
+
+  <section id="p-keys" role="tabpanel" hidden><div class="lock">
+    <div class="sec" data-sec="keys">
+      <h2 data-en="Button mapping">Tuş atamaları</h2>
+      <p class="lead" data-en="Numbers match the drawing. The DPI button is not shown on it.">Numaralar çizimdekilerle aynıdır. DPI tuşu çizimde gösterilmez.</p>
+      <div class="opts" id="keys"></div>
+      <div class="foot"><button id="applyKeys" class="btn go" data-dev data-en="Write buttons">Tuşları yaz</button><button id="resetKeys" class="btn" data-dev data-en="Reset to default">Varsayılana al</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+  </div></section>
+
+  <section id="p-power" role="tabpanel" hidden><div class="lock">
+    <div class="sec" data-sec="sleep">
+      <h2 data-en="Sleep">Uyku</h2>
+      <div class="opts" style="margin-top:12px">
+        <div class="opt"><div><b data-en="Sleep after">Uyku süresi</b><p data-en="Minutes without use before the mouse sleeps.">Fare kaç dakika kullanılmazsa uyusun.</p></div>
+          <select id="sleepLight" data-seg data-label="Uyku süresi (dakika)" data-label-en="Sleep after (minutes)"><option value="6">1</option><option value="12">2</option><option value="30">5</option><option value="60">10</option><option value="120">20</option><option value="180">30</option></select></div>
+        <div class="opt"><div><b data-en="Wake on move">Hareketle uyan</b><p data-en="When off, a button press may be needed to wake it.">Kapalıyken uyandırmak için tuşa basmak gerekebilir.</p></div>
+          <select id="moveWake" data-seg data-label="Hareketle uyan" data-label-en="Wake on move"><option value="0" data-en="Off">Kapalı</option><option value="1" data-en="On">Açık</option></select></div>
+        <div class="opt"><div><b data-en="Light off on move">Hareket ederken ışığı kapat</b></div>
+          <select id="moveClose" data-seg data-label="Hareket ederken ışığı kapat" data-label-en="Light off on move"><option value="0" data-en="Off">Kapalı</option><option value="1" data-en="On">Açık</option></select></div>
+        <div class="opt"><div><b id="lResp" data-en="Button response time">Tuş tepki süresi</b><p data-en="Default is 8. The unit is probably ms, not confirmed.">Varsayılan 8. Birimi muhtemelen ms, doğrulanmadı.</p></div>
+          <input type="number" id="keyResp" class="field" min="0" max="255" value="8" aria-labelledby="lResp"></div>
+      </div>
+      <div class="foot"><button id="applySleep" class="btn go" data-dev data-en="Write sleep settings">Uyku ayarlarını yaz</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+  </div></section>
+
+  <section id="p-adv" role="tabpanel" hidden>
+    <div class="sec">
+      <div class="opts">
+        <div class="opt"><div><b data-en="Preview mode">Önizleme modu</b><p data-en="Shows the packet in the log and writes nothing to the mouse.">Paketi günlükte gösterir, fareye hiçbir şey yazmaz.</p></div>
+          <label class="pick"><input type="checkbox" id="dry"><span data-en="Use preview mode">Önizlemeyi kullan</span></label></div>
+        <div class="opt"><div><b data-en="Backup">Yedek</b><p data-en="Replaces the saved backup with the current settings of the mouse.">Kayıtlı yedeğin yerine farenin şu anki ayarlarını koyar.</p></div>
+          <button id="backup" class="btn" data-dev data-en="Renew backup">Yedeği yenile</button></div>
+        <div class="opt"><div><b data-en="Factory reset">Fabrika ayarları</b><p data-en="Not tested on a real mouse. Try &quot;Restore original settings&quot; first.">Gerçek farede denenmedi. Önce "İlk ayarlara dön" düğmesini deneyin.</p></div>
+          <button id="factory" class="btn risk" data-dev data-en="Factory reset">Fabrika ayarlarına dön</button></div>
+      </div>
+    </div>
+    <div class="sec lock" data-sec="light">
+      <h2 data-en="Light">Işık</h2>
+      <p class="lead" data-en="The single LED on the M3 Pro shows charging and connection status, so these may have no visible effect.">M3 Pro'daki tek LED şarj ve bağlantı durumunu gösterir. Bu ayarların görünür bir etkisi olmayabilir.</p>
+      <div class="opts">
+        <div class="opt"><b data-en="Mode">Mod</b><select id="lmode" class="field" style="width:170px" aria-label="Mod"><option value="0">0</option><option value="1">1</option><option value="2" data-en="2 (7 colours)">2 (7 renk)</option><option value="3" data-en="3 (single colour)">3 (tek renk)</option><option value="4">4</option><option value="5">5</option></select></div>
+        <div class="opt"><b id="lSp" data-en="Speed (0-15)">Hız (0-15)</b><input type="number" id="lspeed" class="field" min="0" max="15" value="2" aria-labelledby="lSp"></div>
+        <div class="opt"><b id="lBr" data-en="Brightness (0-4)">Parlaklık (0-4)</b><input type="number" id="lbright" class="field" min="0" max="4" value="4" aria-labelledby="lBr"></div>
+        <div class="opt" id="lcolRow"><b data-en="Colours">Renkler</b><span id="lcolors"></span></div>
+      </div>
+      <div class="foot"><button id="applyLight" class="btn" data-dev data-en="Write light">Işığı yaz</button><span class="dirtyNote" data-en="Not written to the mouse yet">Henüz fareye yazılmadı</span></div>
+    </div>
+    <div class="sec">
+      <h2 data-en="Log">Günlük</h2>
+      <p class="lead" data-en="Include this text when you report a problem.">Sorun bildirirken bu metni ekleyin.</p>
+      <pre id="log" tabindex="0"></pre>
+      <div class="foot"><button id="copyLog" class="btn" data-en="Copy log">Günlüğü kopyala</button></div>
+    </div>
+  </section>
+  <p class="dim" style="margin-top:36px;max-width:70ch" data-en="Unofficial, not affiliated with FGG or Madlions; use at your own risk. This page connects to no server.">Resmi değildir, FGG veya Madlions ile bağlantısı yoktur; sorumluluk kullanana aittir. Bu sayfa hiçbir sunucuya bağlanmaz.</p>
+</main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+// ---- Dil / language: ?lang=tr veya ?lang=en; yoksa tarayıcının dili ----
+const qLang = new URLSearchParams(location.search).get('lang');
+const EN = qLang ? qLang !== 'tr' : !navigator.language.toLowerCase().startsWith('tr');
+const T = (tr, en) => EN ? en : tr;
+if (EN){
+  document.documentElement.lang = 'en';
+  document.title = 'M3 Pro Offline Driver';
+  document.querySelectorAll('[data-en]').forEach(e => { e.textContent = e.dataset.en; });
+  document.getElementById('lmode').setAttribute('aria-label', 'Mode');
+}
+document.querySelector(`.lang [lang=${T('tr', 'en')}]`).setAttribute('aria-current', 'true');
+// Yalnızca M3 Pro. Aynı üretici kimliğini başka fareler de kullandığı için ürün kimliği de şart.
+const DEVICES = [{ vendorId: 0x248A, productId: 0x5D2E }, { vendorId: 0x249A, productId: 0x5C2F }];   // kablo, 2.4G alıcı
+const FILTERS = DEVICES.map(d => ({ ...d, usagePage: 0xFF01, usage: 0x10 }));
+const $ = id => document.getElementById(id);
+const hex = u => Array.from(u, b => b.toString(16).padStart(2, '0')).join(' ');
+function log(cls, msg){ const d=document.createElement('div'); d.className=cls; d.textContent=msg; $('log').append(d); $('log').scrollTop=1e9; }
+
+// ---- DPI kodlaması (web sürücüdeki tablolar) ----
+// Cihazın IC tipine (bilgi paketindeki bayt 10) göre seçilir. Tanınmayan IC'de YAZMA ENGELLENİR.
+let IC = null;
+const F = Math.floor;
+const DPI_TABLES = {
+  17: { enc: t => t >= 13000 ? F((t-13000)/1000)+221 : t > 10000 ? Math.min(220, F((t-10000)/100)+200) : F(t/50),
+        dec: v => v < 200 ? 50*v : v <= 220 ? (v-200)*100+10000 : (v-220)*1000+12000 },
+  5:  { enc: t => t > 6400 ? F((t-6400)/100)+128 : F(t/50),
+        dec: v => v < 129 ? 50*v : (v-129)*100+6500 },
+  37: { enc: t => t > 5000 ? F((t-5000)/500)+50 : F(t/100),
+        dec: v => v < 50 ? 100*v : (v-50)*500+5000 },
+  38: { enc: t => t > 5000 ? F((t-5000)/500)+50 : F(t/100)-1,
+        dec: v => v < 50 ? 100*v : (v-50)*500+5500 },
+  25: { enc: t => t > 16000 ? F((t-16000)/1000)+160 : F(t/100),
+        dec: v => v < 160 ? 100*v : (v-160)*1000+16000 },
+};
+for (const k of [4, 18, 16, 53]) DPI_TABLES[k] = { enc: t => F(t/100), dec: v => 100*v };
+function dpiEncode(dpi, ic = IC){ const t = DPI_TABLES[ic]; if (!t) throw new Error(T('Bilinmeyen IC tipi (', 'Unknown IC type (') + ic + T('): DPI yazılmaz', '): DPI will not be written')); return t.enc(dpi); }
+function dpiDecode(v, ic = IC){ const t = DPI_TABLES[ic]; return t ? t.dec(v) : NaN; }
+// Yazmadan önce değerin tabloda aynen temsil edilebildiğini doğrular
+function dpiCheck(dpi, ic = IC){
+  const e = dpiEncode(dpi, ic);
+  if (!(e >= 0 && e <= 255)) throw new Error(dpi + T(' DPI bu cihaz için geçersiz', ' DPI is not valid for this device'));
+  const back = dpiDecode(e, ic);
+  if (back !== dpi) throw new Error(T(`${dpi} DPI tam temsil edilemiyor (en yakın: ${back}). Değeri değiştirin.`, `${dpi} DPI cannot be set exactly (nearest: ${back}). Change the value.`));
+  return e;
+}
+
+// ---- Paket üretimi: 32 bayt, [31] = toplam(bayt 4..30) ----
+function frame(cmd, fill){
+  const p = new Uint8Array(32);
+  p[0] = cmd;
+  if (fill) fill(p);
+  let s = 0; for (let i = 4; i < 31; i++) s += p[i];
+  p[31] = s & 255;
+  return p;
+}
+const setHdr = (p, len) => { p[1] = 0; p[2] = 1; p[3] = len; };
+const hexToRgb = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+const rgbToHex = (r,g,b) => '#' + [r,g,b].map(x => x.toString(16).padStart(2,'0')).join('');
+
+const CMD = {
+  getInfo:0x10, getKeys:0x11, getRate:0x12, getDpi:0x13, getDpiColor:0x14, getLight:0x15, getSensor:0x16, getSleep:0x17, getDongle:0x20,
+  setRate:0x02, setDpi:0x03, setDpiColor:0x04, setLight:0x05, setSensor:0x06, setSleep:0x07, setKeys:0x09, factory:0x0F,
+};
+
+// ---- HID aktarımı ----
+let dev = null, queue = Promise.resolve(), waiter = null;
+function onInput(ev){
+  const d = new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength);
+  if (d[0] === 0xC0 || d[0] === 0xC2){ log('i', T('DURUM ', 'STATUS ') + hex(d)); onStatus(d); return; }   // cihazın kendiliğinden gönderdiği durum raporu
+  // Yanıtın 0. baytı komutu tekrarlar: yalnızca beklenen komutun yanıtı kabul edilir, geç gelen eski yanıtlar atılır.
+  if (waiter && d[0] === waiter.cmd){ log('i', 'IN   ' + hex(d)); const w = waiter; waiter = null; w.res(d); }
+  else log('e', 'IN   ' + hex(d) + T('  (istenmemiş yanıt, zararsız, yok sayıldı)', '  (unsolicited reply, harmless, ignored)'));
+}
+const READ_ONLY_CMDS = [0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x20];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function waitReply(cmd, ms){
+  return new Promise((res, rej) => {
+    const w = { cmd, res };
+    waiter = w;
+    setTimeout(() => { if (waiter === w){ waiter = null; rej(new Error(T('Yanıt zaman aşımı (cmd 0x', 'Reply timed out (cmd 0x') + cmd.toString(16) + ')')); } }, ms);
+  });
+}
+function xfer(p, expectReply = true){
+  const isRead = READ_ONLY_CMDS.includes(p[0]);
+  const job = async () => {
+    if (!dev) throw new Error(T('Fare bağlı değil', 'Mouse is not connected'));
+    if ($('dry').checked && !isRead){ previewed = true; log('e', T('ÖNİZLEME (gönderilmedi) ', 'PREVIEW (not sent) ') + hex(p)); return null; }
+    // Okumalarda: yanıtın 1. baytı 0 değilse (ör. 01) cihaz veri vermedi demektir → kısa bekleyip yeniden dene.
+    // Yazmalar tekrar gönderilmez.
+    const tries = isRead ? 4 : 1;
+    for (let a = 1; a <= tries; a++){
+      log('o', 'OUT  ' + hex(p) + (a > 1 ? T(`  (deneme ${a})`, `  (attempt ${a})`) : ''));
+      const reply = expectReply ? waitReply(p[0], 3000) : Promise.resolve(null);
+      await dev.sendReport(0, p);
+      let d;
+      try { d = await reply; } catch (e) { if (a === tries) throw e; await sleep(300); continue; }
+      if (!d || !isRead || d[1] === 0) {
+        if (d && !isRead && d[1] !== 0) log('e', T('Uyarı: yazma yanıtında durum baytı 0x', 'Warning: status byte in write reply is 0x') + d[1].toString(16));
+        return d;
+      }
+      log('e', T(`Cihaz veri vermedi (durum 0x${d[1].toString(16)}), tekrar denenecek…`, `Device returned no data (status 0x${d[1].toString(16)}), retrying…`));
+      await sleep(400);
+    }
+    throw new Error(T('Cihaz veri vermedi. Fare kablosuz modda uykuda veya alıcıyla bağlantısı kopuk olabilir: fareyi hareket ettirip ya da kabloyla bağlayıp tekrar okuyun.', 'Device returned no data. The mouse may be asleep or disconnected from its receiver: move it or plug in the cable, then read again.'));
+  };
+  const r = queue.then(job, job);
+  queue = r.catch(() => {});
+  return r;
+}
+const get = cmd => xfer(frame(cmd));
+const put = (cmd, len, fill) => xfer(frame(cmd, p => { setHdr(p, len); fill(p); }));
+
+// Yazar, sonra geri okuyup farenin gerçekten kaydettiğini doğrular. n: karşılaştırılacak bayt sayısı
+async function putCheck(rd, wr, len, n, fill, show){
+  if (!await put(wr, len, fill)) return;   // önizleme
+  await sleep(200);
+  const want = frame(wr, fill), back = await get(rd);
+  if (show) show(back);
+  for (let i = 4; i < 4 + n; i++) if (back[i] !== want[i]) throw new Error(T('UYARI: fare bu ayarı kaydetmedi (geri okunan değer farklı).', 'WARNING: the mouse did not keep this setting (read-back differs).'));
+  log('i', T('Doğrulandı: fare yeni ayarı kaydetti.', 'Verified: the mouse saved the new setting.'));
+}
+
+// ---- Komutlar ----
+async function readInfo(){
+  const t = await get(CMD.getInfo);
+  IC = t[10];
+  if (IC === 255){
+    // M3 bu alanı 0xFF (belirtilmemiş) döndürüyor; ham DPI değerleri (8,16,24,32,64,174) IC 25 tablosuyla 800..30000'e çözülüyor.
+    IC = 25; log('i', T('IC alanı 0xFF (belirtilmemiş): M3 için IC 25 tablosu varsayıldı.', 'IC field is 0xFF (unspecified): assuming the IC 25 table for the M3.'));
+  }
+  log('i', T(`IC tipi: cihaz=${t[10]} kullanılan=${IC}`, `IC type: device=${t[10]} used=${IC}`));
+  if (!DPI_TABLES[IC]) log('e', T('UYARI: IC tipi ', 'WARNING: IC type ') + IC + T(' tanınmıyor. DPI ham değerleri günlükte gösterilir; yazma kapalı.', ' is unknown. Raw DPI values are shown in the log; writing is disabled.'));
+  let id = ''; for (let i = 4; i < 8; i++) if (t[i]) id += String.fromCharCode(t[i]);
+  const raw = t[9].toString(16).toUpperCase() + t[8].toString(16).toUpperCase().padStart(2,'0');
+  return { id, fw: 'v' + raw[0] + '.' + raw.slice(-2), ic: t[10], reportMax: t[11], charge: t[12], battery: t[13], conn: t[14] };
+}
+async function readDpi(){
+  const o = await get(CMD.getDpi);
+  const idx = o[4] >> 4 & 15, cnt = o[4] & 15, v = [];
+  const rawv = []; for (let i = 0; i < 6; i++) rawv.push(o[5 + 4*i] | o[6 + 4*i] << 8);
+  log('i', T(`DPI ham: seviye=${idx} adet=${cnt} değerler=${rawv.join(',')}`, `DPI raw: stage=${idx} count=${cnt} values=${rawv.join(',')}`));
+  for (let i = 0; i < 6; i++) v.push(dpiDecode(rawv[i]));
+  const c = await get(CMD.getDpiColor), cols = [];
+  for (let i = 0; i < 6; i++) cols.push(rgbToHex(c[4+3*i], c[5+3*i], c[6+3*i]));
+  return { idx, cnt, v, cols };
+}
+async function writeDpi(idx, cnt, vals, cols){
+  await put(CMD.setDpi, 26, p => {
+    p[4] = cnt | idx << 4;
+    vals.forEach((d, i) => { const e = dpiCheck(d); for (let k = 0; k < 2; k++){ p[5+4*i+2*k] = e & 255; p[6+4*i+2*k] = e >> 8; } });
+  });
+  await put(CMD.setDpiColor, 18, p => cols.forEach((c, i) => { const [r,g,b] = hexToRgb(c); p[4+3*i]=r; p[5+3*i]=g; p[6+3*i]=b; }));
+}
+async function readKeys(){
+  const t = await get(CMD.getKeys), k = [];
+  for (let i = 0; i < 6; i++) k.push({ type: t[4+3*i], c1: t[5+3*i], c2: t[6+3*i] });
+  return k;
+}
+async function writeKeys(keys){
+  if (!keys.some(k => k.type === 16 && k.c1 === 1)) throw new Error(T('Sol tık hiçbir tuşa atanmamış. Fare kullanılamaz kalmasın diye yazılmadı.', 'No button is set to left click. Not written, so the mouse stays usable.'));
+  await putCheck(CMD.getKeys, CMD.setKeys, 15, 18, p => keys.forEach((k, i) => { p[4+3*i] = k.type; p[5+3*i] = k.c1; p[6+3*i] = k.c2; }));
+}
+
+// ---- Arayüz yardımcıları ----
+const app = $('app');
+let toastTimer;
+function toast(msg, kind = ''){
+  const t = $('toast'); t.textContent = msg; t.className = 'show ' + kind;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = kind; }, kind ? 8000 : 3500);
+}
+const setDirty = (key, on) => document.querySelector(`[data-sec=${key}]`)?.classList.toggle('dirty', on);
+const isDirty = key => document.querySelector(`[data-sec=${key}]`).classList.contains('dirty');
+// Cihaz listede olmayan bir değer döndürürse seçenek olarak eklenir, böylece yanlışlıkla değiştirilmez
+function setSel(id, v, label){
+  const s = $(id);
+  if (![...s.options].some(o => +o.value === v)) s.append(new Option(label ?? v, v));
+  s.value = v;
+}
+// select[data-seg] -> görünür radyo düğmeleri; asıl değer yine select'te durur
+function syncSeg(){
+  document.querySelectorAll('select[data-seg]').forEach(s => {
+    let g = s.nextElementSibling;
+    if (!g?.classList.contains('seg')){
+      g = document.createElement('div'); g.className = 'seg ' + s.dataset.seg; g.setAttribute('role', 'radiogroup');
+      g.setAttribute('aria-label', EN && s.dataset.labelEn || s.dataset.label);
+      s.after(g); s.className = 'vh'; s.tabIndex = -1; s.setAttribute('aria-hidden', 'true');
+    }
+    if (g.children.length !== s.options.length) g.replaceChildren(...[...s.options].map(o => {
+      const l = document.createElement('label'), r = document.createElement('input'), t = document.createElement('span');
+      r.type = 'radio'; r.name = 'seg-' + s.id; r.value = o.value; t.textContent = o.text;
+      if (o.dataset.sub) t.append(Object.assign(document.createElement('small'), { textContent: o.dataset.sub }));
+      r.onchange = () => { s.value = r.value; s.dispatchEvent(new Event('change', { bubbles: true })); };
+      l.append(r, t); return l;
+    }));
+    g.querySelectorAll('input').forEach(r => { r.checked = r.value === s.value; });
+  });
+}
+
+// ---- Sekmeler ----
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(name){
+  tabs.forEach(b => { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('p-' + b.dataset.tab).hidden = !on; });
+}
+tabs.forEach((b, i) => {
+  b.id = 't-' + b.dataset.tab; b.setAttribute('aria-controls', 'p-' + b.dataset.tab); $('p-' + b.dataset.tab).setAttribute('aria-labelledby', b.id);
+  b.onclick = () => openTab(b.dataset.tab);
+  b.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const n = tabs[(i + d + tabs.length) % tabs.length]; openTab(n.dataset.tab); n.focus(); };
+});
+openTab('dpi');
+
+// ---- DPI: ortak logaritmik ölçekte 6 sürgü ----
+const LO = Math.log(100), HI = Math.log(30000);
+const toPos = d => Math.round((Math.log(Math.max(100, d)) - LO) / (HI - LO) * 1000);
+const snapDpi = d => { d = Math.max(100, Math.min(30000, d || 100)); return d > 16000 ? Math.round(d / 1000) * 1000 : Math.round(d / 100) * 100; };
+const fromPos = p => { const d = Math.exp(LO + p / 1000 * (HI - LO)); return snapDpi(d); };
+const SIX = [0,1,2,3,4,5];
+function syncDpi(){
+  const cnt = +$('dpiCount').value; let idx = +$('dpiIndex').value;
+  if (idx >= cnt){ idx = cnt - 1; $('dpiIndex').value = idx; }
+  SIX.forEach(i => {
+    const row = $('st'+i), v = +$('dpi'+i).value, r = $('rng'+i), off = i >= cnt;
+    row.classList.toggle('off', off); row.classList.toggle('on', i === idx);
+    $('act'+i).checked = i === idx; [$('act'+i), r, $('dpi'+i), $('dcol'+i)].forEach(e => { e.disabled = off; });
+    r.value = toPos(v); r.style.setProperty('--p', `calc(9px + (100% - 18px) * ${toPos(v) / 1000})`); r.setAttribute('aria-valuetext', v + ' DPI');
+    row.style.setProperty('--c', $('dcol'+i).value);
+  });
+  if (dev){
+    document.documentElement.style.setProperty('--stage', $('dcol'+idx).value);
+    $('nowDpi').textContent = $('dpi'+idx).value + ' DPI';
+    $('nowSub').textContent = T(`Seviye ${idx+1} / ${cnt}`, `Stage ${idx+1} of ${cnt}`);
+  }
+}
+function syncUI(){ syncDpi(); syncSeg(); }
+
+// ---- Tuşlar ----
+const KEY_NAMES = T(['Sol tık','Sağ tık','Orta tık','Geri','İleri','DPI'], ['Left','Right','Middle','Back','Forward','DPI']);
+const ACTIONS = [
+  { name:T('Sol tık', 'Left click'),  type:16, c1:1,  c2:0 }, { name:T('Sağ tık', 'Right click'), type:16, c1:2, c2:0 }, { name:T('Orta tık', 'Middle click'), type:16, c1:4, c2:0 },
+  { name:T('Geri', 'Back'),     type:16, c1:8,  c2:0 }, { name:T('İleri', 'Forward'),   type:16, c1:16, c2:0 },
+  { name:T('DPI döngüsü', 'DPI cycle'), type:64, c1:1, c2:0 },
+];
+const HIDMAP = (() => { const m = {}; 'abcdefghijklmnopqrstuvwxyz'.split('').forEach((c,i) => m['Key'+c.toUpperCase()] = 4+i);
+  for (let i=1;i<=9;i++) m['Digit'+i] = 29+i; m.Digit0 = 39; for (let i=1;i<=12;i++) m['F'+i] = 57+i;
+  Object.assign(m,{Enter:40,Escape:41,Backspace:42,Tab:43,Space:44,Delete:76,Home:74,End:77,PageUp:75,PageDown:78,ArrowRight:79,ArrowLeft:80,ArrowDown:81,ArrowUp:82});
+  return m; })();
+const defaultKeys = () => ACTIONS.map(a => ({ type:a.type, c1:a.c1, c2:a.c2 }));
+let keyState = defaultKeys(), capture = null;
+function keyLabel(k){
+  const code = k.type === 2 && Object.keys(HIDMAP).find(c => HIDMAP[c] === k.c2);
+  if (!code) return T(`Diğer (${k.type}, ${k.c1}, ${k.c2})`, `Other (${k.type}, ${k.c1}, ${k.c2})`);
+  return T('Klavye: ', 'Keyboard: ') + ['Ctrl','Shift','Alt','Win'].filter((_, b) => k.c1 >> b & 1).concat(code.replace(/^(Key|Digit)/, '')).join(' + ');
+}
+function showKeys(keys){
+  keyState = keys.map(k => ({ ...k }));
+  keyState.forEach((k,i) => {
+    const s = $('key'+i), raw = s.querySelector('[value=raw]'), j = ACTIONS.findIndex(a => a.type===k.type && a.c1===k.c1 && a.c2===k.c2);
+    s.classList.remove('wait'); raw.hidden = j >= 0; raw.textContent = j >= 0 ? '' : keyLabel(k);
+    s.querySelector('[value=kbd]').textContent = T('Klavye tuşu ata…', 'Assign a keyboard key…');
+    s.value = j >= 0 ? j : 'raw';
+  });
+}
+function captureKey(i){
+  const s = $('key'+i); capture = new AbortController();
+  s.classList.add('wait'); s.querySelector('[value=kbd]').textContent = T('Klavyeden bir tuşa basın…', 'Press a key on the keyboard…');
+  addEventListener('keydown', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (/^(Control|Shift|Alt|Meta)/.test(e.code)) return;   // Ctrl+M gibi birleşimler için asıl tuşu bekle
+    capture.abort(); capture = null;
+    const code = HIDMAP[e.code];
+    if (code){ keyState[i] = { type:2, c1:(e.ctrlKey?1:0)|(e.shiftKey?2:0)|(e.altKey?4:0)|(e.metaKey?8:0), c2:code }; setDirty('keys', true); }
+    else toast(T('Desteklenmeyen tuş: ', 'Unsupported key: ') + e.code, 'bad');
+    showKeys(keyState);
+  }, { capture: true, signal: capture.signal });
+}
+const hot = (i, on) => document.querySelector(`.hit[data-k="${i}"]`)?.classList.toggle('hot', on);
+
+function buildUI(){
+  [100,400,800,1600,3200,6400,12800,30000].forEach(d => { const s = document.createElement('span'); s.textContent = d; s.style.left = toPos(d) / 10 + '%'; $('ticks').append(s); });
+  SIX.forEach(i => {
+    $('dpiIndex').append(new Option(i+1, i)); $('dpiCount').append(new Option(i+1, i+1));
+    const n = T('Seviye ', 'Stage ') + (i+1), w = document.createElement('div'); w.className = 'st'; w.id = 'st'+i;
+    w.innerHTML = `<label class="pick"><input type="radio" name="act" id="act${i}">${n}</label>
+      <input type="color" id="dcol${i}" value="${['#ff0000','#0000ff','#00ff00','#00ffff','#ff00ff','#ffff00'][i]}" aria-label="${n} ${T('rengi', 'colour')}">
+      <input type="range" id="rng${i}" min="0" max="1000" aria-label="${n} DPI">
+      <input type="number" class="field" id="dpi${i}" min="100" max="30000" step="100" value="${[800,1600,2400,3200,6400,30000][i]}" aria-label="${n} DPI">`;
+    $('dpiGrid').append(w);
+    $('act'+i).onchange = () => { $('dpiIndex').value = i; syncDpi(); };
+    $('rng'+i).oninput = e => { $('dpi'+i).value = fromPos(+e.target.value); syncDpi(); };
+    $('rng'+i).onkeydown = e => {   // ok tuşları sürgü konumunu değil, geçerli bir sonraki DPI değerini seçer
+      const d = { ArrowRight:1, ArrowUp:1, ArrowLeft:-1, ArrowDown:-1 }[e.key]; if (!d) return; e.preventDefault();
+      const v = +$('dpi'+i).value; $('dpi'+i).value = snapDpi(v + d * (v > 16000 || v === 16000 && d > 0 ? 1000 : 100)); setDirty('dpi', true); syncDpi();
+    };
+    $('dpi'+i).onchange = e => { e.target.value = snapDpi(+e.target.value); syncDpi(); };
+    $('dcol'+i).oninput = syncDpi;
+  });
+  $('dpiCount').value = 6; $('dpiCount').onchange = syncDpi;
+  KEY_NAMES.forEach((n,i) => {
+    const r = document.createElement('div'); r.className = 'opt key';
+    r.innerHTML = `<span class="n">${i < 5 ? i+1 : '–'}</span><label for="key${i}"><b>${n}</b></label>`;
+    const sel = document.createElement('select'); sel.id = 'key'+i; sel.className = 'field';
+    ACTIONS.forEach((a,j) => sel.append(new Option(a.name, j)));
+    sel.append(new Option('', 'kbd'), new Option('', 'raw'));
+    sel.onchange = () => {
+      capture?.abort(); capture = null;
+      const v = sel.value;
+      if (v === 'kbd'){ showKeys(keyState); sel.value = 'kbd'; captureKey(i); return; }
+      if (v !== 'raw'){ const a = ACTIONS[+v]; keyState[i] = { type:a.type, c1:a.c1, c2:a.c2 }; }
+      showKeys(keyState);
+    };
+    r.append(sel); $('keys').append(r);
+    r.onpointerenter = () => hot(i, true); r.onpointerleave = () => hot(i, false);
+    sel.onfocus = () => hot(i, true); sel.onblur = () => hot(i, false);
+  });
+  document.querySelectorAll('.hit').forEach(g => { g.onclick = () => { if (!dev) return; openTab('keys'); $('key' + g.dataset.k).focus(); }; });
+  for (let i=0;i<7;i++){ const c = Object.assign(document.createElement('input'), { type:'color', id:'lc'+i, value:['#ff0000','#ff8000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff'][i] }); c.setAttribute('aria-label', T('Renk ', 'Colour ') + (i+1)); $('lcolors').append(c); }
+  $('lmode').onchange = () => { const m = +$('lmode').value; $('lcolRow').hidden = m !== 2 && m !== 3; for (let i=1;i<7;i++) $('lc'+i).hidden = m !== 2; };
+  $('lmode').onchange();
+  $('dry').onchange = () => { $('dryChip').hidden = !$('dry').checked; };
+  document.querySelectorAll('[data-sec]').forEach(s => ['input','change'].forEach(ev => s.addEventListener(ev, e => { if (!(e.target.value === 'kbd')) s.classList.add('dirty'); })));
+  showKeys(keyState); syncUI(); setOnline(false);
+}
+function setOnline(on){
+  app.classList.toggle('online', on);
+  document.querySelectorAll('[data-dev]').forEach(b => { b.disabled = !on; });
+  document.querySelectorAll('.lock').forEach(l => { l.inert = !on; });
+}
+buildUI();
+
+// Hangi bölümlerin cihazdan BAŞARIYLA okunduğu. Okunmayan bölüm yazılamaz (ekrandaki varsayılanlar cihaza gitmesin diye).
+const loaded = { dpi:false, rate:false, sensor:false, sleep:false, keys:false, light:false };
+let reading = false;
+function showSensor(s){ setSel('lod', s[4]); $('snap').value = s[5] ? 1 : 0; $('ripple').value = s[6] ? 1 : 0; $('msync').value = s[7] ? 1 : 0; syncSeg(); }
+async function readAll(){
+  if (reading) return;
+  reading = true;
+  Object.keys(loaded).forEach(k => loaded[k] = false);
+  try {
+    const inf = await readInfo();
+    $('fConn').textContent = (dev.productId & 15) === 14 ? T('Kablo', 'Cable') : '2.4G';
+    $('fFw').textContent = inf.fw;
+    $('fBat').textContent = T('%' + inf.battery, inf.battery + '%') + (inf.charge ? T(', şarjda', ', charging') : '');
+    $('batt').firstChild.style.transform = `scaleX(${Math.min(100, inf.battery) / 100})`; $('batt').classList.toggle('low', inf.battery <= 15);
+    // Her bölüm ayrı denenir: biri hata verirse diğerleri yine okunur, hata günlüğe yazılır.
+    const step = async (name, key, fn) => { try { await fn(); if (key){ loaded[key] = true; setDirty(key, false); } } catch (e) { log('e', T(`[${name}] okunamadı: ${e.message || e}`, `[${name}] could not be read: ${e.message || e}`)); } };
+    await step('DPI', 'dpi', async () => {
+      const d = await readDpi();
+      if (d.cnt < 1 || d.cnt > 6 || d.idx > 5) throw new Error(T(`Geçersiz DPI yanıtı (seviye=${d.idx}, adet=${d.cnt})`, `Invalid DPI reply (stage=${d.idx}, count=${d.cnt})`));
+      if (d.v.some(v => !Number.isFinite(v))) throw new Error(T('IC tipi tanınmadığı için DPI değerleri çözülemedi (ham değerler yukarıda)', 'Unknown IC type, DPI values could not be decoded (raw values above)'));
+      $('dpiCount').value = d.cnt; $('dpiIndex').value = d.idx;
+      d.v.forEach((v,i) => { $('dpi'+i).value = v; $('dcol'+i).value = d.cols[i]; });
+      syncUI();
+    });
+    await step('Polling', 'rate', async () => {
+      const rr = await get(CMD.getRate);
+      if (![1,2,4,8].includes(rr[4])) throw new Error(T('Geçersiz polling değeri: ', 'Invalid polling value: ') + rr[4]);
+      $('rate').value = rr[4];
+    });
+    await step(T('Sensör', 'Sensor'), 'sensor', async () => showSensor(await get(CMD.getSensor)));
+    await step(T('Uyku', 'Sleep'), 'sleep', async () => { const sl = await get(CMD.getSleep);
+      setSel('sleepLight', sl[4], +(sl[4] / 6).toFixed(1)); setSel('moveWake', sl[5]); setSel('moveClose', sl[6]); $('keyResp').value = sl[7]; });
+    await step(T('Tuşlar', 'Buttons'), 'keys', async () => showKeys(await readKeys()));
+    await step(T('Işık', 'Light'), 'light', async () => { const l = await get(CMD.getLight);
+      setSel('lmode', l[4]); $('lspeed').value = l[5] & 15; $('lbright').value = l[5] >> 4;
+      if (l[4] === 2) for (let i=0;i<7;i++) $('lc'+i).value = rgbToHex(l[7+3*i], l[8+3*i], l[9+3*i]);
+      else if (l[4] === 3) $('lc0').value = rgbToHex(l[6], l[7], l[8]);
+      $('lmode').onchange(); });
+    syncUI();
+    const missing = Object.keys(loaded).filter(k => !loaded[k]);
+    if (!missing.length){
+      log('i', T('Tüm bölümler okundu.', 'All sections read.'));
+      if (!loadBackup()) await step(T('Yedek', 'Backup'), null, takeBackup);
+    } else throw new Error(T('Okunamayan bölümler (yazma kilitli): ', 'Sections not read (writing locked): ') + missing.join(', ') + T('. Fareyi oynatıp tekrar okuyun.', '. Move the mouse and read again.'));
+  } finally { reading = false; }
+}
+const needLoaded = (key, fn) => async () => {
+  if (!loaded[key]) throw new Error(T('Bu bölüm cihazdan okunamadı; yanlış değer yazmamak için yazma kilitli. Önce "Cihazdan oku".', 'This section was not read from the device, so writing is locked to avoid wrong values. Use "Read from device" first.'));
+  await fn(); if (!previewed) setDirty(key, false);
+};
+
+// ---- Bağlantı ----
+const soft = msg => Object.assign(new Error(msg), { soft: true });   // kullanıcı vazgeçti: hata gibi gösterme
+const cancelled = () => soft(T('İptal edildi', 'Cancelled'));
+async function connect(){
+  const granted = await navigator.hid.requestDevice({ filters: FILTERS });
+  if (!granted.some(isConfig)) throw soft(T('M3 Pro seçilmedi', 'No M3 Pro selected'));
+  await attach(granted.find(isConfig));
+}
+const isConfig = d => DEVICES.some(x => x.vendorId === d.vendorId && x.productId === d.productId) && d.collections.some(c => c.usagePage === 0xFF01 && c.usage === 0x10);
+const statusOn = () => { $('status').textContent = T('Bağlı: ', 'Connected: ') + (dev.productName || 'M3 Pro'); };
+async function attach(d){
+  if (!d.opened) await d.open();
+  if (dev && dev !== d) dev.removeEventListener('inputreport', onInput);
+  dev = d;
+  dev.addEventListener('inputreport', onInput);
+  log('i', `${dev.productName} ${dev.vendorId.toString(16)}:${dev.productId.toString(16)}`);
+  statusOn(); setOnline(true);
+  await readAll();
+}
+// Farenin kendiliğinden gönderdiği durum raporları: C2 = DPI tuşuna basıldı, C0 = fare uyandı / uyudu
+function onStatus(d){
+  if (!dev) return;
+  if (d[0] === 0xC2){
+    const i = d[1] >> 4;
+    if (loaded.dpi && !isDirty('dpi') && i < +$('dpiCount').value){ $('dpiIndex').value = i; syncDpi(); }
+  } else if (d[1] === 1) statusOn();
+  else $('status').textContent = T('Fare uykuda veya kapalı', 'Mouse is asleep or off');
+}
+navigator.hid?.addEventListener('disconnect', e => { if (e.device === dev){ dev = null; setOnline(false); $('status').textContent = T('Bağlantı koptu', 'Disconnected'); } });
+// Alıcı veya kablo yeniden takılınca kendiliğinden bağlan
+navigator.hid?.addEventListener('connect', e => { if (!dev && isConfig(e.device)) guard(() => attach(e.device))(); });
+if (!navigator.hid){ $('status').textContent = T('Bu tarayıcı WebHID desteklemiyor. Bilgisayarda Chrome veya Edge kullanın.', 'This browser does not support WebHID. Use desktop Chrome or Edge.'); $('connect').disabled = true; }
+
+let previewed = false, busy = false;
+const guard = (fn, done) => async () => {
+  if (busy) return;
+  busy = true; previewed = false; document.body.classList.add('busy');
+  try {
+    await fn();
+    if (previewed){ const m = T('Önizleme modu açık: fareye hiçbir şey yazılmadı. Kapatmak için Gelişmiş sekmesine bakın.', 'Preview mode is on: nothing was written to the mouse. Turn it off in the Advanced tab.'); log('e', m); toast(m, 'warn'); }
+    else { log('i', T('Tamam', 'Done')); toast(done || T('Ayarlar okundu', 'Settings read')); }
+  } catch (e) { const m = e.message || String(e); log('e', m); toast(m, e.soft ? '' : 'bad'); }
+  finally { busy = false; document.body.classList.remove('busy'); }
+};
+const SAVED = T('Fareye yazıldı ve doğrulandı', 'Written to the mouse and verified');
+$('connect').onclick = guard(connect);
+$('readAll').onclick = guard(readAll);
+$('applyDpi').onclick = guard(needLoaded('dpi', async () => {
+  const idx = +$('dpiIndex').value, cnt = +$('dpiCount').value;
+  const vals = SIX.map(i => +$('dpi'+i).value), cols = SIX.map(i => $('dcol'+i).value);
+  vals.forEach(v => { if (!(v >= 100 && v <= 30000)) throw new Error(T('DPI 100–30000 arasında olmalı: ', 'DPI must be between 100 and 30000: ') + v); dpiCheck(v); });
+  await writeDpi(idx, cnt, vals, cols);
+  if ($('dry').checked) return;
+  await sleep(200);
+  // Yazdıktan sonra geri okuyup doğrula
+  const back = await readDpi();
+  if (!(back.idx === idx && back.cnt === cnt && back.v.every((v,i) => v === vals[i]) && back.cols.every((c,i) => c === cols[i]))) throw new Error(T('UYARI: geri okunan DPI farklı: ', 'WARNING: DPI read back differs: ') + back.v.join(', '));
+}), SAVED);
+$('applyRate').onclick = guard(needLoaded('rate', () => putCheck(CMD.getRate, CMD.setRate, 1, 1, p => { p[4] = +$('rate').value; })), SAVED);
+$('applySensor').onclick = guard(needLoaded('sensor', () => { const v = ['lod','snap','ripple','msync'].map(i => +$(i).value); return putCheck(CMD.getSensor, CMD.setSensor, 5, 4, p => p.set(v, 4), showSensor); }), SAVED);
+$('applySleep').onclick = guard(needLoaded('sleep', () => {
+  const v = ['sleepLight','moveWake','moveClose','keyResp'].map(i => +$(i).value);
+  if (!v.every(x => Number.isInteger(x) && x >= 0 && x <= 255)) throw new Error(T('Tuş tepki süresi 0–255 arasında tam sayı olmalı', 'Button response time must be a whole number from 0 to 255'));
+  return putCheck(CMD.getSleep, CMD.setSleep, 4, 4, p => p.set(v, 4));
+}), SAVED);
+$('applyKeys').onclick = guard(needLoaded('keys', () => { capture?.abort(); capture = null; showKeys(keyState); return writeKeys(keyState); }), SAVED);
+$('resetKeys').onclick = guard(needLoaded('keys', async () => { const d = defaultKeys(); await writeKeys(d); if (!previewed) showKeys(d); }), SAVED);
+$('applyLight').onclick = guard(needLoaded('light', async () => {
+  const m = +$('lmode').value, sp = (+$('lspeed').value & 15) | Math.max(0, Math.min(4, +$('lbright').value)) << 4;
+  const col = i => hexToRgb($('lc'+i).value);
+  const cur = await get(CMD.getLight);   // bilinmeyen ek baytları (ör. mod 1'de bayt 6) korumak için mevcut veriyi al
+  const len = LIGHT_LEN[m]; if (!len) throw new Error(T('Bilinmeyen ışık modu, yazılmadı', 'Unknown light mode, not written'));
+  return putCheck(CMD.getLight, CMD.setLight, len, len, p => {
+    for (let i = 6; i < 31; i++) p[i] = cur[i];
+    p[4] = m; p[5] = sp;
+    if (m === 2){ p[6] = 7; for (let i=0;i<7;i++){ const c=col(i); p[7+3*i]=c[0]; p[8+3*i]=c[1]; p[9+3*i]=c[2]; } }
+    else if (m === 3){ const c = col(0); p[6]=c[0]; p[7]=c[1]; p[8]=c[2]; }
+  });
+}), SAVED);
+$('factory').onclick = guard(async () => {
+  if (!confirm(T('Fare fabrika ayarlarına dönecek (DPI, tuşlar, ışık). Bu komut gerçek farede denenmedi. Devam edilsin mi?', 'The mouse will return to factory settings (DPI, buttons, light). This command has not been tested on a real mouse. Continue?'))) throw cancelled();
+  await put(CMD.factory, 1, p => { p[4] = 255; });
+}, T('Komut gönderildi. Sonucu görmek için "Cihazdan oku" düğmesine basın.', 'Command sent. Use "Read from device" to see the result.'));
+$('copyLog').onclick = async () => { try { await navigator.clipboard.writeText([...$('log').children].map(d => d.textContent).join('\n')); toast(T('Günlük kopyalandı', 'Log copied')); } catch { toast(T('Kopyalanamadı, metni elle seçin', 'Could not copy, select the text by hand'), 'bad'); } };
+
+// ---- Yedek ----
+const BK = 'm3_backup_v1';
+// Işık yazma uzunluğu moda göre değişir (resmi sürücüdeki gibi)
+const LIGHT_LEN = { 0:2, 1:3, 2:24, 3:5, 4:2, 5:2 };
+const loadBackup = () => { try { return JSON.parse(localStorage.getItem(BK)); } catch { return null; } };
+function showBackup(){
+  const b = loadBackup(); if (!b) return;
+  const t = b.frames[0x13], v = [0,1,2,3,4,5].map(i => dpiDecode(t[5+4*i] | t[6+4*i] << 8, 25));
+  $('bkInfo').textContent = T('Yedek: ', 'Backup: ') + b.at;
+  $('bkInfo').title = `DPI ${v.join(' / ')}, ${1000 / b.frames[0x12][4]} Hz`;
+}
+async function takeBackup(){
+  const frames = {};
+  for (const c of [0x11,0x12,0x13,0x14,0x15,0x16,0x17]){
+    const d = await get(c);
+    let s = 0; for (let i = 4; i < 31; i++) s += d[i];
+    if ((s & 255) !== d[31]) throw new Error(T('Yedek alınamadı: sağlama hatası (0x', 'Backup failed: checksum error (0x') + c.toString(16) + ')');
+    frames[c] = Array.from(d);
+  }
+  const n = frames[0x13][4] & 15;
+  if (n < 1 || n > 6 || ![1,2,4,8].includes(frames[0x12][4])) throw new Error(T('Okunan ayarlar mantıksız, yedek alınmadı', 'Settings read look wrong, no backup made'));
+  localStorage.setItem(BK, JSON.stringify({ at: new Date().toLocaleString(T('tr-TR', 'en-GB')), frames }));
+  log('i', T('Ayarlar yedeklendi.', 'Settings backed up.'));
+  showBackup();
+}
+$('backup').onclick = guard(async () => {
+  if (loadBackup() && !confirm(T('Eski yedek silinip farenin şu anki ayarları yedeklenecek. Devam edilsin mi?', 'This replaces the old backup with the current settings of the mouse. Continue?'))) throw soft(T('Eski yedek korundu', 'Old backup kept'));
+  await takeBackup();
+}, T('Yedek yenilendi', 'Backup renewed'));
+$('restore').onclick = guard(async () => {
+  const b = loadBackup(); if (!b) throw new Error(T('Yedek yok', 'No backup'));
+  if (!confirm(T(`${b.at} tarihli yedek fareye yazılacak. Devam edilsin mi?`, `The backup from ${b.at} will be written to the mouse. Continue?`))) throw cancelled();
+  const ll = LIGHT_LEN[b.frames[0x15][4]];
+  // [okuma, yazma, uzunluk]
+  const secs = [[0x11,0x09,15],[0x13,0x03,26],[0x14,0x04,18],[0x12,0x02,1],[0x16,0x06,5],[0x17,0x07,4]].concat(ll ? [[0x15,0x05,ll]] : []);
+  const bad = [];
+  for (const [rd, wr, len] of secs){
+    const src = b.frames[rd];
+    if (!await put(wr, len, p => { for (let i = 4; i < 31; i++) p[i] = src[i]; })) continue;   // önizleme
+    await sleep(200);
+    const back = await get(rd);
+    for (let i = 4; i < 31; i++) if (back[i] !== src[i]) { bad.push('0x' + rd.toString(16)); break; }
+  }
+  if (previewed) return;
+  await readAll();
+  if (bad.length) throw new Error(T('Geri yükleme eksik (', 'Restore incomplete (') + bad.join(', ') + T('), tekrar deneyin.', '), please try again.'));
+}, T('Yedek geri yüklendi ve doğrulandı', 'Backup restored and verified'));
+showBackup();
+</script></body></html>
